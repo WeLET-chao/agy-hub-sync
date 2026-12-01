@@ -1,0 +1,82 @@
+{
+  "name": "agy-hub-sync",
+  "displayName": "Antigravity Hub Sync & Context",
+  "description": "Status bar monitor for Antigravity Hub session sync drift, context window usage, running tasks, and quick artifact access.",
+  "version": "0.1.0",
+  "publisher": "welet-chao",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/WeLET-chao/agy-hub-sync.git"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "agyHubSync.refresh",
+        "title": "Agy Hub: Refresh Sync & Context Status"
+      },
+      {
+        "command": "agyHubSync.showHubMenu",
+        "title": "Agy Hub: Sync & Backend Menu"
+      },
+      {
+        "command": "agyHubSync.showContextMenu",
+        "title": "Agy Hub: Context Window & Sessions"
+      }
+    ],
+    "configuration": {
+      "title": "Antigravity Hub Sync & Context",
+      "properties": {
+        "agyHubSync.cliPath": {
+          "type": "string",
+          "default": "agy-hub-sync",
+          "description": "Path or command name for the agy-hub-sync CLI executable (supports ~/ expansion and auto-fallback to ~/.local/bin or ~/bin)."
+        },
+        "agyHubSync.pollIntervalSeconds": {
+          "type": "number",
+          "default": 30,
+          "minimum": 10,
+          "description": "Polling interval in seconds for background status refresh."
+        },
+        "agyHubSync.contextLimits": {
+          "type": "object",
+          "default": {
+            "gemini-4-": 1000000,
+            "gemini-3": 1000000,
+            "gemini-pro": 1000000,
+            "gemini-flash": 1000000,
+            "claude-": 200000
+          },
+          "description": "Mapping from model name prefix to maximum context window size (tokens)."
+        },
+        "agyHubSync.warnPercent": {
+          "type": "number",
+          "default": 70,
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Context window usage percentage threshold for warning highlight."
+        },
+        "agyHubSync.criticalPercent": {
+          "type": "number",
+          "default": 85,
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Context window usage percentage threshold for critical highlight."
+        }
+      }
+    }
+  }
+}
