@@ -74,6 +74,19 @@ function selectFocusedSession(state, pinnedId) {
   return wsMatched || sessions[0];
 }
 
+function formatDriftDetail(d) {
+  const diskTime = d.transcript_mtime || d.db_mtime || "-";
+  const hubTime = d.summary_time || "-";
+  const hasStepDiff = d.summary_steps !== null && d.summary_steps !== undefined && d.disk_steps !== d.summary_steps;
+  let detail = hasStepDiff
+    ? `磁盘 ${d.disk_steps} 步 (${diskTime}) vs 摘要 ${d.summary_steps} 步 / Hub ${hubTime}`
+    : `磁盘 ${diskTime} (${d.disk_steps} 步) vs Hub 内存 ${hubTime}`;
+  if (Array.isArray(d.drift_reasons) && d.drift_reasons.includes("trajectory_id_mismatch")) {
+    detail += " [trajectory_id 分叉]";
+  }
+  return detail;
+}
+
 function buildHubStatus(state, cliError) {
   if (cliError) {
     return {
@@ -110,7 +123,7 @@ function buildHubStatus(state, cliError) {
   if (drifted.length > 0) {
     lines.push("", `**磁盘领先于 Hub (${drifted.length})**:`);
     for (const d of drifted) {
-      lines.push(`- ${d.title || d.id.slice(0, 8)} (${d.project}): 磁盘 ${d.disk_steps} 步 vs Hub ${d.summary_steps ?? "?"} 步`);
+      lines.push(`- ${d.title || d.id.slice(0, 8)} (${d.project}): ${formatDriftDetail(d)}`);
     }
     lines.push("", "点击可弹窗确认执行安全重载 (`agy-hub-sync reload`)。");
   } else {
@@ -395,7 +408,7 @@ function activate(context) {
           vscode.window.showInformationMessage("当前所有会话均已同步，无需重载。");
           return;
         }
-        const names = drifted.map((d) => `${d.title} (${d.disk_steps} vs ${d.summary_steps ?? "?"})`).join("、");
+        const names = drifted.map((d) => `${d.title} (${formatDriftDetail(d)})`).join("、");
         const choice = await vscode.window.showWarningMessage(
           `将重启 antigravity-hub-server 并重载 ${drifted.length} 个滞后会话：${names}。IDE 窗口不会关闭，App/网页端会短暂重连。`,
           { modal: true },
@@ -483,6 +496,7 @@ module.exports = {
   deactivate,
   resolveCliPath,
   formatCompactTokens,
+  formatDriftDetail,
   resolveContextLimit,
   selectFocusedSession,
   buildHubStatus,
