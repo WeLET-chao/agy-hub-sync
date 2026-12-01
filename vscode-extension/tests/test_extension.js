@@ -79,6 +79,11 @@ assert.strictEqual(ext.formatCompactTokens(181557), "182k");
 assert.strictEqual(ext.formatCompactTokens(1000000), "1M");
 assert.strictEqual(ext.formatCompactTokens(1500000), "1.5M");
 
+// 1b. renderProgressBar
+assert.strictEqual(ext.renderProgressBar(0), "░░░░░░░░░░");
+assert.strictEqual(ext.renderProgressBar(35), "████░░░░░░");
+assert.strictEqual(ext.renderProgressBar(120), "██████████");
+
 // 2. resolveContextLimit (longest prefix wins)
 const limits = { "gemini-4-": 1000000, "claude-": 200000 };
 assert.strictEqual(ext.resolveContextLimit("gemini-4-hydrogen-high", limits), 1000000);
@@ -103,6 +108,8 @@ const syncedHub = ext.buildHubStatus({
 }, null);
 assert.strictEqual(syncedHub.text, "$(sync) Hub OK");
 assert.strictEqual(syncedHub.severity, "ok");
+assert.ok(syncedHub.tooltip.includes("| Process | `PID 100`"));
+assert.ok(syncedHub.tooltip.includes("| Storage |"));
 
 const driftedHub = ext.buildHubStatus({
   hub: { alive: true, pid: 100, concurrent_ls_count: 2, multi_ls_warning: true },
@@ -121,6 +128,7 @@ const driftedHub = ext.buildHubStatus({
 }, null);
 assert.strictEqual(driftedHub.text, "$(warning) Hub · 1 滞后");
 assert.strictEqual(driftedHub.severity, "warn");
+assert.ok(driftedHub.tooltip.includes("磁盘领先 (1)"));
 assert.ok(driftedHub.tooltip.includes("磁盘 50 步 (2026-12-01 18:15:59) vs 摘要 20 步 / Hub 2026-12-01 17:14:32 [trajectory_id 分叉]"));
 
 // 4b. formatDriftDetail when IDE already updated shared summary DB step_count to match disk_steps
@@ -155,6 +163,9 @@ const warnCtx = ext.buildContextStatus({
 }, cfg, "s2");
 assert.strictEqual(warnCtx.severity, "warn");
 assert.ok(warnCtx.text.includes("720k / 1M (72%)"));
+assert.ok(warnCtx.tooltip.includes("`███████░░░` **72%**"));
+assert.ok(warnCtx.tooltip.includes("| Model | `gemini-4-neon-high` |"));
+assert.ok(warnCtx.tooltip.includes("| Size | `100` steps · `2.0 MB` · `×1` |"));
 
 const critCtx = ext.buildContextStatus({
   id: "s2",

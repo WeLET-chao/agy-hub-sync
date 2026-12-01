@@ -87,11 +87,17 @@ function formatDriftDetail(d) {
   return detail;
 }
 
+function renderProgressBar(pct, width = 10) {
+  const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+  const filled = Math.round((clamped / 100) * width);
+  return "█".repeat(filled) + "░".repeat(width - filled);
+}
+
 function buildHubStatus(state, cliError) {
   if (cliError) {
     return {
       text: "$(error) Hub 检查失败",
-      tooltip: `agy-hub-sync check 调用失败:\n${cliError}`,
+      tooltip: `**Antigravity Hub** · $(error) 检查失败\n\n---\n\n\`${cliError}\``,
       severity: "error",
     };
   }
@@ -101,35 +107,44 @@ function buildHubStatus(state, cliError) {
   const storage = state.storage || {};
   const totalMb = (((storage.conversations_bytes || 0) + (storage.brain_bytes || 0)) / (1024 * 1024)).toFixed(1);
 
-  const lines = [];
-  if (hub.alive) {
-    lines.push(`**Antigravity Hub**: 在线 (PID ${hub.pid}, v${hub.ls_version || "?"}, uptime ${hub.uptime || "?"})`);
-  } else {
-    lines.push("**Antigravity Hub**: 离线");
-  }
-  lines.push(`**并发实例**: language_server=${hub.concurrent_ls_count || 0}, side_hub=${hub.live_side_hub_count || 0}`);
+  const statusBadge = hub.alive ? "$(check) 在线" : "$(debug-disconnect) 离线";
+  const procVal = hub.alive
+    ? `\`PID ${hub.pid}\` · \`v${hub.ls_version || "?"}\` · \`${hub.uptime || "?"}\``
+    : "离线";
+  const instWarn = hub.multi_ls_warning ? " $(warning)" : "";
+  const instVal = `\`LS ${hub.concurrent_ls_count || 0}\` · \`IDE ${hub.live_side_hub_count || 0}\`${instWarn}`;
+  const storVal = `\`${totalMb} MB\` (\`${formatMb(storage.conversations_bytes)}\` DB + \`${formatMb(storage.brain_bytes)}\` brain)`;
+
+  const sections = [
+    `**Antigravity Hub** · ${statusBadge}`,
+    "---",
+    [
+      "| | |",
+      "| :--- | :--- |",
+      `| Process | ${procVal} |`,
+      `| Instances | ${instVal} |`,
+      `| Storage | ${storVal} |`,
+    ].join("\n"),
+  ];
+
   if (hub.multi_ls_warning) {
-    lines.push("⚠️ 检测到多个后端实例并存，请注意避免在多个窗口同时改写同一会话。");
+    sections.push("$(warning) 检测到多个后端实例并存，请避免多窗口改写同一会话。");
   }
   if (hub.rpc_error) {
-    lines.push(`⚠️ Hub RPC 查询异常: ${hub.rpc_error}`);
+    sections.push(`$(error) Hub RPC 查询异常: \`${hub.rpc_error}\``);
   }
   if (running.length > 0) {
-    lines.push("", `**运行中任务 (${running.length})**:`);
-    for (const r of running) {
-      lines.push(`- ${r.title || r.id.slice(0, 8)} (${r.project}) [${r.run_state}]`);
-    }
+    const items = running
+      .map((r) => `- **${r.title || r.id.slice(0, 8)}** · \`${r.project}\` \`${r.run_state}\``)
+      .join("\n");
+    sections.push("---", `**运行中 (${running.length})**\n\n${items}`);
   }
   if (drifted.length > 0) {
-    lines.push("", `**磁盘领先于 Hub (${drifted.length})**:`);
-    for (const d of drifted) {
-      lines.push(`- ${d.title || d.id.slice(0, 8)} (${d.project}): ${formatDriftDetail(d)}`);
-    }
-    lines.push("", "点击可弹窗确认执行安全重载 (`agy-hub-sync reload`)。");
-  } else {
-    lines.push("", "所有顶层会话均已同步。");
+    const items = drifted
+      .map((d) => `- **${d.title || d.id.slice(0, 8)}** · \`${d.project}\`  \n  ${formatDriftDetail(d)}`)
+      .join("\n");
+    sections.push("---", `**磁盘领先 (${drifted.length})**\n\n${items}`);
   }
-  lines.push(`存储占用: conversations ${formatMb(storage.conversations_bytes)} + brain ${formatMb(storage.brain_bytes)} = ${totalMb} MB`);
 
   let text = "$(sync) Hub OK";
   let severity = "ok";
@@ -143,14 +158,14 @@ function buildHubStatus(state, cliError) {
     text = `$(sync~spin) Hub · ${running.length} running`;
   }
 
-  return { text, tooltip: lines.join("\n"), severity };
+  return { text, tooltip: sections.join("\n\n"), severity };
 }
 
 function buildContextStatus(session, cfg, pinnedId) {
   if (!session) {
     return {
       text: "$(pulse) Context: -",
-      tooltip: "未检测到包含 token 记录的顶层会话。",
+      tooltip: "**Context** · 无可用会话",
       severity: "ok",
     };
   }
@@ -161,7 +176,8 @@ function buildContextStatus(session, cfg, pinnedId) {
   const ctx = Number(session.context_tokens) || 0;
   const limit = resolveContextLimit(session.model, limits);
   const pct = limit ? Math.round((ctx / limit) * 100) : null;
-  const pinBadge = pinnedId && pinnedId === session.id ? "$(pin) " : "";
+  const isPinned = Boolean(pinnedId && pinnedId === session.id);
+  const pinBadge = isPinned ? "$(pin) " : "";
 
   let text = `$(pulse) ${pinBadge}${formatCompactTokens(ctx)}`;
   if (limit) {
@@ -176,19 +192,29 @@ function buildContextStatus(session, cfg, pinnedId) {
   }
 
   const hitPct = ((Number(session.cache_hit_ratio) || 0) * 100).toFixed(1);
-  const lines = [
-    `**${session.title || session.id}**${pinnedId === session.id ? " (已固定)" : " (自动追踪)"}`,
-    `Project: ${session.project} | ID: \`${session.id}\``,
-    `Model: \`${session.model || "unknown"}\``,
-    `Context: **${ctx.toLocaleString()}** tokens` + (limit ? ` / ${limit.toLocaleString()} (${pct}%, 按配置上限)` : ""),
-    `明细: input ${Number(session.input_tokens || 0).toLocaleString()} + cache_read ${Number(session.cache_read_tokens || 0).toLocaleString()} (命中率 ${hitPct}%) | output ${Number(session.output_tokens || 0).toLocaleString()}`,
-    `体量: ${session.disk_steps} steps · ${formatMb(session.db_size_bytes)} · 压缩 x${session.compaction_count || 0}`,
-    `状态: ${session.drifted ? "⚠️ 滞后于磁盘" : (session.is_running ? "运行中" : "已同步")} (${session.last_activity || "-"})`,
-    "",
-    "点击可切换监控会话、打开产物/日志或复制 UUID。",
-  ];
+  const syncLabel = session.drifted
+    ? "$(warning) 滞后"
+    : (session.is_running ? "$(sync~spin) 运行中" : "$(check) 已同步");
+  const ctxLine = limit
+    ? `**Context** \`${renderProgressBar(pct)}\` **${pct}%** (${ctx.toLocaleString()} / ${limit.toLocaleString()})`
+    : `**Context** **${ctx.toLocaleString()}** tokens`;
 
-  return { text, tooltip: lines.join("\n"), severity };
+  const tooltip = [
+    `**${session.title || session.id}** · \`${session.project}\`${isPinned ? " $(pin)" : ""}`,
+    "---",
+    ctxLine,
+    [
+      "| | |",
+      "| :--- | :--- |",
+      `| Model | \`${session.model || "unknown"}\` |`,
+      `| Tokens | \`${Number(session.input_tokens || 0).toLocaleString()}\` in · \`${Number(session.cache_read_tokens || 0).toLocaleString()}\` cache (${hitPct}%) · \`${Number(session.output_tokens || 0).toLocaleString()}\` out |`,
+      `| Size | \`${session.disk_steps}\` steps · \`${formatMb(session.db_size_bytes)}\` · \`×${session.compaction_count || 0}\` |`,
+      `| Sync | ${syncLabel} · \`${session.last_activity || "-"}\` |`,
+      `| ID | \`${session.id}\` |`,
+    ].join("\n"),
+  ].join("\n\n");
+
+  return { text, tooltip, severity };
 }
 
 function applySeverity(item, severity) {
@@ -203,6 +229,7 @@ function applySeverity(item, severity) {
 
 function makeMarkdown(text) {
   const md = new vscode.MarkdownString(text);
+  md.supportThemeIcons = true;
   md.isTrusted = false;
   return md;
 }
@@ -497,6 +524,7 @@ module.exports = {
   resolveCliPath,
   formatCompactTokens,
   formatDriftDetail,
+  renderProgressBar,
   resolveContextLimit,
   selectFocusedSession,
   buildHubStatus,
